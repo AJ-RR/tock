@@ -21,6 +21,17 @@ pub trait Led {
     /// Turn the LED on.
     fn on(&self);
 
+    /// Set the LED with an extra 32-bit argument.
+    ///
+    /// This default preserves backwards compatibility with existing `Led`
+    /// implementations. Drivers that want to support a parameter (for
+    /// example, brightness, color index, or encoded RGB) can override this
+    /// method. The default implementation ignores `value` and calls `on()`.
+    fn set(&self, value: u32) {
+        let _ = value;
+        self.on();
+    }
+
     /// Turn the LED off.
     fn off(&self);
 

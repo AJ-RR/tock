@@ -20,9 +20,9 @@ use kernel::hil::led::Led;
 pub struct Sk68xx<'a, P: Pin, const T0H: usize> {
     pin: &'a P,
     nop: fn(),
-    red: Cell<bool>,
-    green: Cell<bool>,
-    blue: Cell<bool>,
+    red: Cell<u8>,
+    green: Cell<u8>,
+    blue: Cell<u8>,
 }
 
 impl<'a, P: Pin, const T0H: usize> Sk68xx<'a, P, T0H> {
@@ -30,9 +30,9 @@ impl<'a, P: Pin, const T0H: usize> Sk68xx<'a, P, T0H> {
         Self {
             pin,
             nop,
-            red: Cell::new(false),
-            green: Cell::new(false),
-            blue: Cell::new(false),
+            red: Cell::new(0),
+            green: Cell::new(0),
+            blue: Cell::new(0),
         }
     }
 
@@ -49,40 +49,38 @@ impl<'a, P: Pin, const T0H: usize> Sk68xx<'a, P, T0H> {
         let green = self.green.get();
         let blue = self.blue.get();
 
-        for i in 0..24 {
-            let high = if i < 8 {
-                // Green
-                green
-            } else if i < 16 {
-                // Red
-                red
-            } else {
-                // Blue
-                blue
-            };
-            if high {
-                // High for 0.74 us
-                self.pin.set();
-                for _ in 0..(T0H * 3) {
-                    (self.nop)();
-                }
+        // The SK68xx (WS2812-like) protocol sends 24 bits per LED in GRB
+        // order, most-significant-bit first for each color byte. For each bit
+        // we drive the pin high for a longer or shorter period depending on
+        // whether the bit is 1 or 0.
+        let colors = [green, red, blue];
+        for &color in colors.iter() {
+            for bit in (0..8).rev() {
+                let high = (color & (1 << bit)) != 0;
+                if high {
+                    // High for ~0.74 us
+                    self.pin.set();
+                    for _ in 0..(T0H * 3) {
+                        (self.nop)();
+                    }
 
-                // Low for 0.52 us
-                self.pin.clear();
-                for _ in 0..(T0H * 2) {
-                    (self.nop)();
-                }
-            } else {
-                // High for 0.28 us
-                self.pin.set();
-                for _ in 0..T0H {
-                    (self.nop)();
-                }
+                    // Low for ~0.52 us
+                    self.pin.clear();
+                    for _ in 0..(T0H * 2) {
+                        (self.nop)();
+                    }
+                } else {
+                    // High for ~0.28 us
+                    self.pin.set();
+                    for _ in 0..T0H {
+                        (self.nop)();
+                    }
 
-                // Low for 0.94 us
-                self.pin.clear();
-                for _ in 0..(T0H * 4) {
-                    (self.nop)();
+                    // Low for ~0.94 us
+                    self.pin.clear();
+                    for _ in 0..(T0H * 4) {
+                        (self.nop)();
+                    }
                 }
             }
         }
@@ -94,46 +92,49 @@ impl<'a, P: Pin, const T0H: usize> Sk68xx<'a, P, T0H> {
         }
     }
 
-    fn update_red(&self, on: bool) {
+    fn update_red(&self, on: u8) {
         self.red.set(on);
         self.write();
     }
 
-    fn update_green(&self, on: bool) {
+    fn update_green(&self, on: u8) {
         self.green.set(on);
         self.write();
     }
 
-    fn update_blue(&self, on: bool) {
+    fn update_blue(&self, on: u8) {
         self.blue.set(on);
         self.write();
     }
 
     fn toggle_red(&self) {
-        self.red.set(!self.red.get());
+        let v = if self.red.get() == 0 { 0xff } else { 0 };
+        self.red.set(v);
         self.write();
     }
 
     fn toggle_green(&self) {
-        self.green.set(!self.green.get());
+        let v = if self.green.get() == 0 { 0xff } else { 0 };
+        self.green.set(v);
         self.write();
     }
 
     fn toggle_blue(&self) {
-        self.blue.set(!self.blue.get());
+        let v = if self.blue.get() == 0 { 0xff } else { 0 };
+        self.blue.set(v);
         self.write();
     }
 
     fn get_red(&self) -> bool {
-        self.red.get()
+        self.red.get() != 0
     }
 
     fn get_green(&self) -> bool {
-        self.green.get()
+        self.green.get() != 0
     }
 
     fn get_blue(&self) -> bool {
-        self.blue.get()
+        self.blue.get() != 0
     }
 }
 
@@ -158,18 +159,18 @@ impl<P: Pin, const T0H: usize> Led for Sk68xxLed<'_, P, T0H> {
 
     fn on(&self) {
         match self.index {
-            0 => self.sk68xx.update_red(true),
-            1 => self.sk68xx.update_green(true),
-            2 => self.sk68xx.update_blue(true),
+            0 => self.sk68xx.update_red(0xff),
+            1 => self.sk68xx.update_green(0xff),
+            2 => self.sk68xx.update_blue(0xff),
             _ => {}
         }
     }
 
     fn off(&self) {
         match self.index {
-            0 => self.sk68xx.update_red(false),
-            1 => self.sk68xx.update_green(false),
-            2 => self.sk68xx.update_blue(false),
+            0 => self.sk68xx.update_red(0),
+            1 => self.sk68xx.update_green(0),
+            2 => self.sk68xx.update_blue(0),
             _ => {}
         }
     }
@@ -179,6 +180,16 @@ impl<P: Pin, const T0H: usize> Led for Sk68xxLed<'_, P, T0H> {
             0 => self.sk68xx.toggle_red(),
             1 => self.sk68xx.toggle_green(),
             2 => self.sk68xx.toggle_blue(),
+            _ => {}
+        }
+    }
+
+    fn set(&self, value: u32) {
+        let v = (value & 0xff) as u8;
+        match self.index {
+            0 => self.sk68xx.update_red(v),
+            1 => self.sk68xx.update_green(v),
+            2 => self.sk68xx.update_blue(v),
             _ => {}
         }
     }

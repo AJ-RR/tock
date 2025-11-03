@@ -57,6 +57,10 @@
 //!   - `data`: The index of the LED. Starts at 0.
 //!   - Return: `INVAL` if the LED index was invalid, `Ok(0u32)` if the LED is
 //!   off, `Ok(1u32)` if the LED is on.
+//! - `5`: Set the LED with a 32-bit value.
+//!   - `data`: The index of the LED. Starts at 0.
+//!   - `r3`: A 32-bit value passed to the LED `set(value: u32)` method.
+//!   - Return: `INVAL` if the LED index was invalid, `Ok(())` on success.
 
 use kernel::hil::led;
 use kernel::syscall::{CommandReturn, SyscallDriver};
@@ -99,7 +103,13 @@ impl<L: led::Led, const NUM_LEDS: usize> SyscallDriver for LedDriver<'_, L, NUM_
     ///   `INVAL` if the LED index is not valid.
     /// - `4`: Read the LED state at index specified by `data`. Returns `INVAL`
     ///   if the LED index is not valid.
-    fn command(&self, command_num: usize, data: usize, _: usize, _: ProcessId) -> CommandReturn {
+    fn command(
+        &self,
+        command_num: usize,
+        data: usize,
+        arg1: usize,
+        _: ProcessId,
+    ) -> CommandReturn {
         match command_num {
             // get number of LEDs
             // TODO(Tock 3.0): TRD104 specifies that Command 0 should return Success, not SuccessU32,
@@ -144,6 +154,16 @@ impl<L: led::Led, const NUM_LEDS: usize> SyscallDriver for LedDriver<'_, L, NUM_
                 } else {
                     let value = self.leds[data].read();
                     CommandReturn::success_u32(value as u32)
+                }
+            }
+
+            // set (with 32-bit argument in r3)
+            5 => {
+                if data >= NUM_LEDS {
+                    CommandReturn::failure(ErrorCode::INVAL) /* led out of range */
+                } else {
+                    self.leds[data].set(arg1 as u32);
+                    CommandReturn::success()
                 }
             }
 
