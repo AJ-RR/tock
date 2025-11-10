@@ -184,12 +184,12 @@ impl<P: Pin, const T0H: usize> Led for Sk68xxLed<'_, P, T0H> {
         }
     }
 
-    fn set(&self, value: u32) {
-        let v = (value & 0xff) as u8;
+    fn set(&self, value: u8) {
+        // let v = (value & 0xff) as u8;
         match self.index {
-            0 => self.sk68xx.update_red(v),
-            1 => self.sk68xx.update_green(v),
-            2 => self.sk68xx.update_blue(v),
+            0 => self.sk68xx.update_red(value),
+            1 => self.sk68xx.update_green(value),
+            2 => self.sk68xx.update_blue(value),
             _ => {}
         }
     }

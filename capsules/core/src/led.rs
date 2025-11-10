@@ -162,7 +162,7 @@ impl<L: led::Led, const NUM_LEDS: usize> SyscallDriver for LedDriver<'_, L, NUM_
                 if data >= NUM_LEDS {
                     CommandReturn::failure(ErrorCode::INVAL) /* led out of range */
                 } else {
-                    self.leds[data].set(arg1 as u32);
+                    self.leds[data].set(arg1 as u8);
                     CommandReturn::success()
                 }
             }

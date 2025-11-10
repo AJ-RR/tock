@@ -27,7 +27,7 @@ pub trait Led {
     /// implementations. Drivers that want to support a parameter (for
     /// example, brightness, color index, or encoded RGB) can override this
     /// method. The default implementation ignores `value` and calls `on()`.
-    fn set(&self, value: u32) {
+    fn set(&self, value: u8) {
         let _ = value;
         self.on();
     }
