@@ -82,6 +82,7 @@ struct Esp32C3Board {
     scheduler_timer: &'static VirtualSchedulerTimer<esp32_c3::timg::TimG<'static>>,
     rng: &'static RngDriver,
     led: &'static LedDriver,
+    adc: &'static capsules_core::adc::AdcVirtualized<'static>,
 }
 
 /// Mapping of integer syscalls to objects that implement syscalls.
@@ -96,6 +97,7 @@ impl SyscallDriverLookup for Esp32C3Board {
             capsules_core::alarm::DRIVER_NUM => f(Some(self.alarm)),
             capsules_core::rng::DRIVER_NUM => f(Some(self.rng)),
             capsules_core::led::DRIVER_NUM => f(Some(self.led)),
+            capsules_core::adc::DRIVER_NUM => f(Some(self.adc)),
             _ => f(None),
         }
     }
@@ -321,6 +323,72 @@ unsafe fn setup() -> (
     .finalize(components::rng_component_static!(esp32_c3::rng::Rng));
 
     //
+    // ADC
+    //
+
+    // Configure GPIO0 IOMux for ADC functionality
+    // Set MCU_SEL to FUN_1 for ADC (required per ESP32-C3 TRM)
+    use esp32::gpio::{clear_iomux, configure_iomux_mcu_sel, IO_MUX_GPIO};
+    clear_iomux(0);
+    configure_iomux_mcu_sel(0, IO_MUX_GPIO::MCU_SEL::FUN_1);
+
+    // Enable ADC clock in system register before initializing ADC
+    peripherals.sysreg.enable_saradc();
+    peripherals.sysreg.reset_saradc();
+    // Initialize ADC peripheral
+    debug!("About to call peripherals.adc.init()...");
+    peripherals.adc.init();
+    debug!("Finished calling peripherals.adc.init()");
+
+    // Create ADC mux
+    let adc_mux = components::adc::AdcMuxComponent::new(&peripherals.adc)
+        .finalize(components::adc_mux_component_static!(esp32_c3::adc::Adc));
+
+    // Create ADC channels
+    let adc_channel_0 = components::adc::AdcComponent::new(
+        adc_mux,
+        esp32_c3::adc::Channel::Channel0,
+    )
+    .finalize(components::adc_component_static!(esp32_c3::adc::Adc));
+
+    let adc_channel_1 = components::adc::AdcComponent::new(
+        adc_mux,
+        esp32_c3::adc::Channel::Channel1,
+    )
+    .finalize(components::adc_component_static!(esp32_c3::adc::Adc));
+
+    let adc_channel_2 = components::adc::AdcComponent::new(
+        adc_mux,
+        esp32_c3::adc::Channel::Channel2,
+    )
+    .finalize(components::adc_component_static!(esp32_c3::adc::Adc));
+
+    let adc_channel_3 = components::adc::AdcComponent::new(
+        adc_mux,
+        esp32_c3::adc::Channel::Channel3,
+    )
+    .finalize(components::adc_component_static!(esp32_c3::adc::Adc));
+
+    let adc_channel_4 = components::adc::AdcComponent::new(
+        adc_mux,
+        esp32_c3::adc::Channel::Channel4,
+    )
+    .finalize(components::adc_component_static!(esp32_c3::adc::Adc));
+
+    // Create virtualized ADC driver
+    let adc = components::adc::AdcVirtualComponent::new(
+        board_kernel,
+        capsules_core::adc::DRIVER_NUM,
+    )
+    .finalize(components::adc_syscall_component_helper!(
+        adc_channel_0,
+        adc_channel_1,
+        adc_channel_2,
+        adc_channel_3,
+        adc_channel_4,
+    ));
+
+    //
     // CHIP AND INTERRUPTS
     //
 
@@ -368,6 +436,7 @@ unsafe fn setup() -> (
             scheduler_timer,
             rng,
             led,
+            adc,
         }
     );
 
