@@ -90,9 +90,22 @@ impl Intc {
         self.registers.clear.set(0xFF);
     }
 
-    /// Enable all interrupts.
+    /// Enable all mapped interrupts.
+    /// Only enables interrupts that have been mapped and have handlers.
     pub fn enable_all(&self) {
-        self.registers.enable.set(0xFFFF_FFFF);
+        // Clear any pending interrupts first
+        self.clear_all_pending();
+
+        // Only enable interrupts we have handlers for:
+        // - IRQ_GPIO (16), IRQ_GPIO_NMI (17)
+        // - IRQ_UART0 (21)
+        // - IRQ_TIMER1 (30), IRQ_TIMER2 (31)
+        let enabled_irqs = (1 << interrupts::IRQ_GPIO)
+            | (1 << interrupts::IRQ_GPIO_NMI)
+            | (1 << interrupts::IRQ_UART0)
+            | (1 << interrupts::IRQ_TIMER1)
+            | (1 << interrupts::IRQ_TIMER2);
+        self.registers.enable.set(enabled_irqs);
 
         // Set some default priority for each interrupt. This is not really used
         // at this point.

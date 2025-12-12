@@ -30,12 +30,14 @@ mod tests;
 
 const NUM_PROCS: usize = 4;
 
-type ChipHw = esp32_c3::chip::Esp32C3<'static, Esp32C3DefaultPeripherals<'static>>;
+type PeripheralsAlarm = VirtualMuxAlarm<'static, esp32_c3::timg::TimG<'static>>;
+type Peripherals = Esp32C3DefaultPeripherals<'static, PeripheralsAlarm>;
+type ChipHw = esp32_c3::chip::Esp32C3<'static, Peripherals>;
 
 /// Static variables used by io.rs.
 static mut PROCESSES: Option<&'static ProcessArray<NUM_PROCS>> = None;
 // Reference to the chip for panic dumps.
-static mut CHIP: Option<&'static esp32_c3::chip::Esp32C3<Esp32C3DefaultPeripherals>> = None;
+static mut CHIP: Option<&'static ChipHw> = None;
 // Static reference to process printer for panic dumps.
 static mut PROCESS_PRINTER: Option<&'static capsules_system::process_printer::ProcessPrinterText> =
     None;
@@ -46,7 +48,7 @@ const FAULT_RESPONSE: capsules_system::process_policies::PanicFaultPolicy =
 
 // Test access to the peripherals
 #[cfg(test)]
-static mut PERIPHERALS: Option<&'static Esp32C3DefaultPeripherals> = None;
+static mut PERIPHERALS: Option<&'static Peripherals> = None;
 // Test access to scheduler
 #[cfg(test)]
 static mut SCHEDULER: Option<&PrioritySched> = None;
@@ -65,6 +67,10 @@ static mut ALARM: Option<&'static MuxAlarm<'static, esp32_c3::timg::TimG<'static
 kernel::stack_size! {0x900}
 
 type RngDriver = components::rng::RngComponentType<esp32_c3::rng::Rng<'static>>;
+type TempAlarm = VirtualMuxAlarm<'static, esp32_c3::timg::TimG<'static>>;
+type TempDriver = components::temperature::TemperatureComponentType<
+    esp32_c3::temperature::Temp<'static, TempAlarm>,
+>;
 
 /// A structure representing this platform that holds references to all
 /// capsules for this platform. We've included an alarm and console.
@@ -78,6 +84,7 @@ struct Esp32C3Board {
     scheduler: &'static PrioritySched,
     scheduler_timer: &'static VirtualSchedulerTimer<esp32_c3::timg::TimG<'static>>,
     rng: &'static RngDriver,
+    temp: &'static TempDriver,
 }
 
 /// Mapping of integer syscalls to objects that implement syscalls.
@@ -91,13 +98,13 @@ impl SyscallDriverLookup for Esp32C3Board {
             capsules_core::console::DRIVER_NUM => f(Some(self.console)),
             capsules_core::alarm::DRIVER_NUM => f(Some(self.alarm)),
             capsules_core::rng::DRIVER_NUM => f(Some(self.rng)),
+            capsules_extra::temperature::DRIVER_NUM => f(Some(self.temp)),
             _ => f(None),
         }
     }
 }
 
-impl KernelResources<esp32_c3::chip::Esp32C3<'static, Esp32C3DefaultPeripherals<'static>>>
-    for Esp32C3Board
+impl KernelResources<ChipHw> for Esp32C3Board
 {
     type SyscallDriverLookup = Self;
     type SyscallFilter = ();
@@ -133,15 +140,19 @@ impl KernelResources<esp32_c3::chip::Esp32C3<'static, Esp32C3DefaultPeripherals<
 unsafe fn setup() -> (
     &'static kernel::Kernel,
     &'static Esp32C3Board,
-    &'static esp32_c3::chip::Esp32C3<'static, Esp32C3DefaultPeripherals<'static>>,
-    &'static Esp32C3DefaultPeripherals<'static>,
+    &'static ChipHw,
+    &'static Peripherals,
 ) {
     use esp32_c3::sysreg::{CpuFrequency, PllFrequency};
 
     // only machine mode
     esp32_c3::chip::configure_trap_handler();
 
-    let peripherals = static_init!(Esp32C3DefaultPeripherals, Esp32C3DefaultPeripherals::new());
+    //
+    // PERIPHERALS
+    //
+
+    let peripherals = static_init!(Peripherals, Peripherals::new());
 
     peripherals.timg0.disable_wdt();
     peripherals.rtc_cntl.disable_wdt();
@@ -222,12 +233,70 @@ unsafe fn setup() -> (
         VirtualSchedulerTimer::new(&peripherals.timg1)
     );
 
-    let chip = static_init!(
-        esp32_c3::chip::Esp32C3<
-            Esp32C3DefaultPeripherals,
-        >,
-        esp32_c3::chip::Esp32C3::new(peripherals)
-    );
+    // Create process printer for panic.
+    let process_printer = components::process_printer::ProcessPrinterTextComponent::new()
+        .finalize(components::process_printer_text_component_static!());
+    PROCESS_PRINTER = Some(process_printer);
+
+    let scheduler = components::sched::priority::PriorityComponent::new(board_kernel)
+        .finalize(components::priority_component_static!());
+
+    //
+    // PROCESS CONSOLE
+    //
+
+    let process_console = components::process_console::ProcessConsoleComponent::new(
+        board_kernel,
+        uart_mux,
+        mux_alarm,
+        process_printer,
+        None,
+    )
+    .finalize(components::process_console_component_static!(
+        esp32_c3::timg::TimG
+    ));
+    let _ = process_console.start();
+
+    //
+    // RNG
+    //
+
+    let rng = components::rng::RngComponent::new(
+        board_kernel,
+        capsules_core::rng::DRIVER_NUM,
+        &peripherals.rng,
+    )
+    .finalize(components::rng_component_static!(esp32_c3::rng::Rng));
+
+    //
+    // TEMPERATURE SENSOR
+    //
+
+    // Create a virtual alarm for the temperature sensor's stabilization delay
+    let temp_alarm = static_init!(TempAlarm, TempAlarm::new(mux_alarm));
+    temp_alarm.setup();
+
+    // Initialize peripherals with the temperature alarm - this must happen before
+    // accessing peripherals.temp
+    peripherals.init(temp_alarm);
+
+    // Set up the alarm client for temperature sensor
+    hil::time::Alarm::set_alarm_client(temp_alarm, &peripherals.temp);
+
+    let temp = components::temperature::TemperatureComponent::new(
+        board_kernel,
+        capsules_extra::temperature::DRIVER_NUM,
+        &peripherals.temp,
+    )
+    .finalize(components::temperature_component_static!(
+        esp32_c3::temperature::Temp<'static, TempAlarm>
+    ));
+
+    //
+    // CHIP AND INTERRUPTS
+    //
+
+    let chip = static_init!(ChipHw, esp32_c3::chip::Esp32C3::new(peripherals));
     CHIP = Some(chip);
 
     // Need to enable all interrupts for Tock Kernel
@@ -256,11 +325,6 @@ unsafe fn setup() -> (
     )
     .finalize(components::debug_writer_component_static!());
 
-    // Create process printer for panic.
-    let process_printer = components::process_printer::ProcessPrinterTextComponent::new()
-        .finalize(components::process_printer_text_component_static!());
-    PROCESS_PRINTER = Some(process_printer);
-
     debug!("ESP32-C3 initialisation complete.");
     debug!("Entering main loop.");
 
@@ -276,29 +340,6 @@ unsafe fn setup() -> (
         static _eappmem: u8;
     }
 
-    let scheduler = components::sched::priority::PriorityComponent::new(board_kernel)
-        .finalize(components::priority_component_static!());
-
-    // PROCESS CONSOLE
-    let process_console = components::process_console::ProcessConsoleComponent::new(
-        board_kernel,
-        uart_mux,
-        mux_alarm,
-        process_printer,
-        None,
-    )
-    .finalize(components::process_console_component_static!(
-        esp32_c3::timg::TimG
-    ));
-    let _ = process_console.start();
-
-    let rng = components::rng::RngComponent::new(
-        board_kernel,
-        capsules_core::rng::DRIVER_NUM,
-        &peripherals.rng,
-    )
-    .finalize(components::rng_component_static!(esp32_c3::rng::Rng));
-
     let esp32_c3_board = static_init!(
         Esp32C3Board,
         Esp32C3Board {
@@ -308,6 +349,7 @@ unsafe fn setup() -> (
             scheduler,
             scheduler_timer,
             rng,
+            temp,
         }
     );
 
@@ -329,8 +371,6 @@ unsafe fn setup() -> (
         debug!("Error loading processes!");
         debug!("{:?}", err);
     });
-
-    peripherals.init();
 
     (board_kernel, esp32_c3_board, chip, peripherals)
 }

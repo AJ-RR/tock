@@ -15,10 +15,13 @@ use rv32i::csr::{self, mcause, mtvec::mtvec, CSR};
 use rv32i::pmp::{simple::SimplePMP, PMPUserMPU};
 use rv32i::syscall::SysCall;
 
+use core::mem::MaybeUninit;
+
 use crate::intc::{Intc, IntcRegisters};
 use crate::interrupts;
 use crate::rng;
 use crate::sysreg;
+use crate::temperature;
 use crate::timg;
 
 pub const INTC_BASE: StaticRef<IntcRegisters> =
@@ -33,7 +36,7 @@ pub struct Esp32C3<'a, I: InterruptService + 'a> {
     pic_interrupt_service: &'a I,
 }
 
-pub struct Esp32C3DefaultPeripherals<'a> {
+pub struct Esp32C3DefaultPeripherals<'a, A: kernel::hil::time::Alarm<'a> = timg::TimG<'a>> {
     pub uart0: esp32::uart::Uart<'a>,
     pub timg0: timg::TimG<'a>,
     pub timg1: timg::TimG<'a>,
@@ -41,10 +44,13 @@ pub struct Esp32C3DefaultPeripherals<'a> {
     pub rtc_cntl: esp32::rtc_cntl::RtcCntl,
     pub sysreg: sysreg::SysReg,
     pub rng: rng::Rng<'a>,
+    pub temp: temperature::Temp<'a, A>,
 }
 
-impl Esp32C3DefaultPeripherals<'_> {
+impl<'a, A: kernel::hil::time::Alarm<'a>> Esp32C3DefaultPeripherals<'a, A> {
     pub fn new() -> Self {
+        // Use MaybeUninit for temp since we need to initialize it with an alarm later
+        let temp_uninit = MaybeUninit::<temperature::Temp<'a, A>>::uninit();
         Self {
             uart0: esp32::uart::Uart::new(esp32::uart::UART0_BASE),
             timg0: timg::TimG::new(timg::TIMG0_BASE, timg::ClockSource::Pll),
@@ -53,15 +59,29 @@ impl Esp32C3DefaultPeripherals<'_> {
             rtc_cntl: esp32::rtc_cntl::RtcCntl::new(esp32::rtc_cntl::RTC_CNTL_BASE),
             sysreg: sysreg::SysReg::new(),
             rng: rng::Rng::new(),
+            // Safety: temp will be initialized in init() before use
+            temp: unsafe { temp_uninit.assume_init() },
         }
     }
 
-    pub fn init(&'static self) {
+    /// Initialize peripherals. Must be called after self is in a static context.
+    /// The temp_alarm will be used by the temperature sensor for non-blocking delays.
+    pub fn init(&'static self, temp_alarm: &'static A) {
         kernel::deferred_call::DeferredCallClient::register(&self.rng);
+        
+        // Initialize temperature sensor with the provided alarm
+        // Safety: temp field was uninitialized, we're writing to it for the first time
+        unsafe {
+            let temp_ptr = core::ptr::addr_of!(self.temp) as *mut temperature::Temp<'a, A>;
+            core::ptr::write(temp_ptr, temperature::Temp::new(temp_alarm));
+        }
+        
+        // Enable temperature sensor clock
+        self.sysreg.enable_tsens_clock();
     }
 }
 
-impl InterruptService for Esp32C3DefaultPeripherals<'_> {
+impl<A: kernel::hil::time::Alarm<'static>> InterruptService for Esp32C3DefaultPeripherals<'static, A> {
     unsafe fn service_interrupt(&self, interrupt: u32) -> bool {
         match interrupt {
             interrupts::IRQ_UART0 => self.uart0.handle_interrupt(),
