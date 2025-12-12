@@ -1,0 +1,111 @@
+# ESP32-C3 Temperature Sensor Driver Configuration
+# This YAML generates a driver semantically equivalent to:
+# tock/chips/esp32-c3/src/temperature.rs
+
+metadata:
+  chip: esp32-c3
+  peripheral: temperature
+  description: "Temperature sensor driver for ESP32-C3."
+  license: "Apache-2.0 OR MIT"
+  copyright: "Tock Contributors 2024"
+
+registers:
+  struct_name: ApbSaradcRegisters
+  base_address: "0x6004_0000"
+  style: register_structs
+  
+  fields:
+    - name: _reserved0
+      offset: "0x000"
+      type: reserved
+      
+    - name: tsens_ctrl
+      offset: "0x058"
+      type: ReadWrite
+      width: 32
+      bitfields:
+        - { name: TSENS_OUT, offset: 0, width: 8 }
+        - { name: TSENS_PU, offset: 22, width: 1 }
+          
+    - name: tsens_ctrl2
+      offset: "0x05C"
+      type: ReadWrite
+      width: 32
+      bitfields:
+        - { name: TSENS_XPD_WAIT, offset: 0, width: 12 }
+          
+    - name: _end
+      offset: "0x060"
+      type: end
+
+driver:
+  struct_name: Temp
+  states: [Idle, Stabilizing]
+  initial_state: Idle
+  
+  calibration:
+    enum_name: TemperatureOffset
+    repr: i32
+    default: RangeNeg10To80
+    variants:
+      - { name: Range50To125, value: -2 }
+      - { name: Range20To100, value: -1 }
+      - { name: RangeNeg10To80, value: 0 }
+      - { name: RangeNeg30To50, value: 1 }
+      - { name: RangeNeg40To20, value: 2 }
+
+async_mechanism:
+  type: alarm
+  delay_us: 900
+
+conversion:
+  raw_type: u8
+  formula: "0.4386 * (raw as f32) - 27.88 * (offset as f32) - 20.52"
+  output_scale: 100
+  output_type: i32
+
+hil:
+  trait: TemperatureDriver
+
+  read_temperature:
+    - op: check_state
+      state: Idle
+      on_fail: BUSY
+      
+    - op: register_modify
+      register: tsens_ctrl
+      set: TSENS_PU
+      
+    - op: set_state
+      state: Stabilizing
+      
+    - op: start_async
+      
+    - op: return
+      value: Ok
+
+  on_complete:
+    - op: check_state
+      state: Stabilizing
+      on_fail: ignore
+      
+    - op: register_read
+      register: tsens_ctrl
+      field: TSENS_OUT
+      cast: u8
+      store: raw
+      
+    - op: convert
+      input: raw
+      store: result
+      
+    - op: register_modify
+      register: tsens_ctrl
+      clear: TSENS_PU
+      
+    - op: set_state
+      state: Idle
+      
+    - op: callback
+      value: Ok(result)
+

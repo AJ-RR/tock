@@ -1,0 +1,80 @@
+# TOD Code Generator: YAML Blueprint Template
+# Complete specification for temperature sensor driver generation
+
+metadata:
+  chip: <chip_name>
+  peripheral: temperature
+  description: "<driver description>"
+  license: "Apache-2.0 OR MIT"
+  copyright: "Tock Contributors <year>"
+
+registers:
+  struct_name: <RegisterStructName>
+  base_address: "0x<hex_address>"
+  style: register_structs | repr_c
+  fields:
+    - name: <field_name>
+      offset: "0x<hex>"
+      type: ReadWrite | ReadOnly | WriteOnly | reserved | end
+      width: <bits>
+      count: <array_size>  # for reserved arrays
+      bitfields:
+        - { name: <BITFIELD_NAME>, offset: <bit>, width: <bits> }
+
+driver:
+  struct_name: <DriverStructName>
+  states: [<State1>, <State2>]  # or [] if none
+  initial_state: <State1>
+  calibration:
+    enum_name: <CalibrationEnum>
+    repr: i32
+    default: <DefaultVariant>
+    variants:
+      - { name: <Variant1>, value: <int> }
+
+async_mechanism:
+  type: alarm | interrupt
+  delay_us: <microseconds>  # for alarm
+  start_register: <reg_name>  # for interrupt
+  start_field: <field_name>   # for interrupt
+
+conversion:
+  raw_type: u8 | u16 | u32 | i32
+  formula: "<rust expression>"
+  output_scale: <multiplier>  # optional
+  output_type: i32
+
+hil:
+  trait: TemperatureDriver
+  read_temperature:
+    - op: check_state
+      state: <State>
+      on_fail: BUSY | ignore
+    - op: register_modify | register_write
+      register: <reg_name>
+      set: <field> | clear: <field>
+    - op: set_state
+      state: <State>
+    - op: start_async
+    - op: return
+      value: Ok
+  on_complete:
+    - op: check_state
+      state: <State>
+      on_fail: ignore
+    - op: register_read
+      register: <reg_name>
+      field: <field> | method: get
+      cast: <type>
+      store: <variable>
+    - op: convert
+      input: <variable>
+      store: <result>
+    - op: register_modify | register_write
+      register: <reg_name>
+      clear: <field> | set: <field>
+    - op: set_state
+      state: <State>
+    - op: callback
+      value: Ok(<result>)
+
