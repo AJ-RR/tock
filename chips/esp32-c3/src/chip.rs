@@ -15,6 +15,7 @@ use rv32i::csr::{self, mcause, mtvec::mtvec, CSR};
 use rv32i::pmp::{simple::SimplePMP, PMPUserMPU};
 use rv32i::syscall::SysCall;
 
+use crate::adc;
 use crate::intc::{Intc, IntcRegisters};
 use crate::interrupts;
 use crate::rng;
@@ -41,6 +42,7 @@ pub struct Esp32C3DefaultPeripherals<'a> {
     pub rtc_cntl: esp32::rtc_cntl::RtcCntl,
     pub sysreg: sysreg::SysReg,
     pub rng: rng::Rng<'a>,
+    pub adc: adc::Adc<'a>,
 }
 
 impl Esp32C3DefaultPeripherals<'_> {
@@ -53,6 +55,7 @@ impl Esp32C3DefaultPeripherals<'_> {
             rtc_cntl: esp32::rtc_cntl::RtcCntl::new(esp32::rtc_cntl::RTC_CNTL_BASE),
             sysreg: sysreg::SysReg::new(),
             rng: rng::Rng::new(),
+            adc: adc::Adc::new(),
         }
     }
 
@@ -70,6 +73,8 @@ impl InterruptService for Esp32C3DefaultPeripherals<'_> {
             interrupts::IRQ_TIMER2 => self.timg1.handle_interrupt(),
 
             interrupts::IRQ_GPIO | interrupts::IRQ_GPIO_NMI => self.gpio.handle_interrupt(),
+
+            interrupts::IRQ_APB_ADC => self.adc.handle_interrupt(),
 
             _ => return false,
         }

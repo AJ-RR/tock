@@ -9,7 +9,7 @@ use kernel::hil::gpio;
 use kernel::utilities::cells::OptionalCell;
 use kernel::utilities::registers::interfaces::{ReadWriteable, Readable, Writeable};
 use kernel::utilities::registers::{
-    register_bitfields, register_structs, Field, ReadWrite, WriteOnly,
+    register_bitfields, register_structs, Field, FieldValue, ReadWrite, WriteOnly,
 };
 use kernel::utilities::StaticRef;
 
@@ -121,7 +121,7 @@ register_bitfields![u32,
 ];
 
 register_bitfields![u32,
-    IO_MUX_GPIO [
+    pub IO_MUX_GPIO [
         FILTER_EN OFFSET(15) NUMBITS(1) [],
         MCU_SEL OFFSET(12) NUMBITS(3) [
             FUN_0 = 0,
@@ -169,6 +169,28 @@ impl<'a> GpioPin<'a> {
         self.client.map(|client| {
             client.fired();
         });
+    }
+}
+
+/// Clear IOMux register for a GPIO pin (set to zero)
+/// 
+/// # Arguments
+/// * `pin_number` - GPIO pin number (0-21)
+pub fn clear_iomux(pin_number: usize) {
+    if pin_number < 22 {
+        IOMUX_BASE.gpio[pin_number].set(0);
+    }
+}
+
+/// Configure IOMux MCU_SEL for a GPIO pin
+/// This is useful for configuring pins for ADC or other peripheral functions
+/// 
+/// # Arguments
+/// * `pin_number` - GPIO pin number (0-21)
+/// * `function` - The MCU_SEL function value (use IO_MUX_GPIO::MCU_SEL::FUN_0, FUN_1, FUN_2, or FUN_3)
+pub fn configure_iomux_mcu_sel(pin_number: usize, function: FieldValue<u32, IO_MUX_GPIO::Register>) {
+    if pin_number < 22 {
+        IOMUX_BASE.gpio[pin_number].modify(function);
     }
 }
 

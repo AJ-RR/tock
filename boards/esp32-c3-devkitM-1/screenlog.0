@@ -1,0 +1,107 @@
+ESP-ROM:esp32c3-eco7-20230720
+Build:Jul 20 2023
+rst:0x1 (POWERON),boot:0xc (SPI_FAST_FLASH_BOOT)
+SPIWP:0xee
+mode:DIO, clock div:1
+load:0x40380000,len:0x10808
+load:0x403affd4,len:0x2c
+load:0x403b0000,len:0x2738
+SHA-256 comparison failed:
+Calculated: ad1e83f30a84461e80e8e1fdb11874f1791a4e4dbccd5fb2dac22e350889be26
+Expected: ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+Attempting to boot anyway...
+entry 0x40380000
+ESP32-C3 i
+panicked at ./kernel/src/process_standard.rs:638:17:
+Process rng had a fault
+	Kernel version 2.3.0-dev1
+
+---| RISC-V Machine State |---
+Last cause (mcause): Instruction access fault (interrupt=0, exception code=0x00000001)
+Last value (mtval):  0x40380154
+
+System register dump:
+ mepc:    0x40383846    mstatus:     0x00000081
+ mtvec:   0x40380101
+ mstatus: 0x00000081
+  uie:    true   upie:   false
+  sie:    false  spie:   false
+  mie:    false  mpie:   true
+  spp:    false
+---| App Status |---
+𝐀𝐩𝐩: rng   -   [Faulted]
+ Events Queued: 1   Syscall Count: 7   Dropped Upcall Count: 0
+ Restart Count: 0
+ Last Syscall: Command { driver_number: 262145, subdriver_number: 1, arg0: 16, arg1: 0 }
+ Completion Code: None
+
+
+ ╔═══════════╤══════════════════════════════════════════╗
+ ║  Address  │ Region Name    Used | Allocated (bytes)  ║
+ ╚0x3FCC1610═╪══════════════════════════════════════════╝
+             │ Grant Ptrs       32
+             │ Upcalls         320
+             │ Process         740
+  0x3FCC11CC ┼───────────────────────────────────────────
+             │ ▼ Grant          28
+  0x3FCC11B0 ┼───────────────────────────────────────────
+             │ Unused
+  0x3FCC09C8 ┼───────────────────────────────────────────
+             │ ▲ Heap            0 |   2024               S
+  0x3FCC09C8 ┼─────────────────────────────────────────── R
+             │ Data            456 |    456               A
+  0x3FCC0800 ┼─────────────────────────────────────────── M
+             │ ▼ Stack          96 |   2048          
+  0x3FCC07A0 ┼───────────────────────────────────────────
+             │ Unused
+  0x3FCC0000 ┴───────────────────────────────────────────
+             .....
+  0x403B2738 ┬─────────────────────────────────────────── F
+             │ App Flash      9912                        L
+  0x403B0080 ┼─────────────────────────────────────────── A
+             │ Protected       128                        S
+  0x403B0000 ┴─────────────────────────────────────────── H
+
+ R0 : 0x00000000    R16: 0x00000000
+ R1 : 0x403B01C8    R17: 0x00000000
+ R2 : 0x3FCC07E0    R18: 0x3FCC0000
+ R3 : 0x00000000    R19: 0x00000000
+ R4 : 0x00000000    R20: 0x00000000
+ R5 : 0x3FCC0800    R21: 0x00000000
+ R6 : 0x3FCC07C0    R22: 0x00000000
+ R7 : 0x00000000    R23: 0x00000000
+ R8 : 0x403B0080    R24: 0x00000000
+ R9 : 0x3FCC0000    R25: 0x00000000
+ R10: 0x00000000    R26: 0x00000000
+ R11: 0x3FCC07D0    R27: 0x00000000
+ R12: 0x00000000    R28: 0x00000000
+ R13: 0x00000080    R29: 0x00000000
+ R14: 0x3FCC1000    R30: 0x00000000
+ R15: 0x00000000    R31: 0x00000000
+ PC : 0x40380154
+
+ mcause: 0x00000001 (Instruction access fault)
+ mtval:  0x40380154
+
+
+ Total number of grant regions defined: 4
+  Grant  0 : --          Grant  2 : --        
+  Grant  1 : --          Grant  3 0x40001: 0x3fcc11b0
+ PMPUserMPUConfig {
+  id: 1,
+  is_dirty: false,
+  app_memory_region: Some(1),
+  regions:
+     #00: start=0x403B0000, end=0x403B2738, cfg=0x0D (TOR) (-r-x)
+     #01: start=0x3FCC0000, end=0x3FCC09C8, cfg=0x0B (TOR) (-rw-)
+     #02: start=0x00000000, end=0x00000000, cfg=0x00 (OFF) (----)
+     #03: start=0x00000000, end=0x00000000, cfg=0x00 (OFF) (----)
+     #04: start=0x00000000, end=0x00000000, cfg=0x00 (OFF) (----)
+     #05: start=0x00000000, end=0x00000000, cfg=0x00 (OFF) (----)
+     #06: start=0x00000000, end=0x00000000, cfg=0x00 (OFF) (----)
+     #07: start=0x00000000, end=0x00000000, cfg=0x00 (OFF) (----)
+ }
+
+To debug libtock-c apps, run `make lst` in the app's
+folder and open the arch.0x403b0080.0x3fcc0000.lst file.
+

@@ -6,6 +6,7 @@
 
 #![no_std]
 
+pub mod adc;
 pub mod chip;
 pub mod intc;
 pub mod interrupts;

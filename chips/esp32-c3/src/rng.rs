@@ -55,6 +55,7 @@ impl DeferredCallClient for Rng<'_> {
 
 impl<'a> Entropy32<'a> for Rng<'a> {
     fn get(&self) -> Result<(), ErrorCode> {
+        kernel::debug!("Rng::get() called — scheduling deferred call");
         self.deferred_call.set();
         Ok(())
     }

@@ -658,8 +658,11 @@ impl<'a> AdcVirtualized<'a> {
         channel: usize,
         processid: ProcessId,
     ) -> Result<(), ErrorCode> {
+        kernel::debug_verbose!("AdcVirtualized: enqueue_command() - channel: {}, drivers.len(): {}", 
+                               channel, self.drivers.len());
         if channel < self.drivers.len() {
             if self.current_process.is_none() {
+                kernel::debug_verbose!("AdcVirtualized: executing command immediately for process {:?}", processid);
                 self.current_process.set(processid);
                 let r = self.call_driver(command, channel);
                 if r != Ok(()) {
@@ -668,6 +671,7 @@ impl<'a> AdcVirtualized<'a> {
                 self.run_next_command();
                 Ok(())
             } else {
+                kernel::debug_verbose!("AdcVirtualized: queuing command for process {:?} (ADC busy)", processid);
                 match self
                     .apps
                     .enter(processid, |app, _| {
@@ -725,8 +729,19 @@ impl<'a> AdcVirtualized<'a> {
 
     /// Request the sample from the specified channel
     fn call_driver(&self, command: Operation, channel: usize) -> Result<(), ErrorCode> {
+        kernel::debug_verbose!("AdcVirtualized: call_driver() - OneSample, channel {}, drivers.len()={}", 
+                               channel, self.drivers.len());
+        if channel >= self.drivers.len() {
+            kernel::debug_verbose!("AdcVirtualized: ERROR - channel {} out of bounds!", channel);
+            return Err(ErrorCode::INVAL);
+        }
         match command {
-            Operation::OneSample => self.drivers[channel].sample(),
+            Operation::OneSample => {
+                kernel::debug_verbose!("AdcVirtualized: About to call drivers[{}].sample()", channel);
+                let res = self.drivers[channel].sample();
+                kernel::debug_verbose!("AdcVirtualized: call_driver() returned {:?}", res);
+                res
+            }
         }
     }
 }
@@ -1274,16 +1289,28 @@ impl SyscallDriver for AdcVirtualized<'_> {
         _: usize,
         processid: ProcessId,
     ) -> CommandReturn {
+        // Always print command number to see if we're being called
+        // Use a format that will definitely show up
+        kernel::debug_verbose!("=== AdcVirtualized: command() called - num: {}, process: {:?}, channel: {} ===", 
+                               command_num, processid, channel);
         match command_num {
             // This driver exists and return the number of channels
-            0 => CommandReturn::success_u32(self.drivers.len() as u32),
+            0 => {
+                kernel::debug_verbose!("AdcVirtualized: Handling command 0 (driver exists check)");
+                CommandReturn::success_u32(self.drivers.len() as u32)
+            },
 
             // Single sample.
             1 => {
+                kernel::debug_verbose!("AdcVirtualized: MATCHED command 1 (single sample) from process {:?}, channel {}", processid, channel);
+                kernel::debug_verbose!("AdcVirtualized: enqueueing single sample on channel {}", channel);
                 let res = self.enqueue_command(Operation::OneSample, channel, processid);
+                kernel::debug_verbose!("AdcVirtualized: enqueue_command returned: {:?}", res);
                 if res == Ok(()) {
+                    kernel::debug_verbose!("AdcVirtualized: Returning success for command 1");
                     CommandReturn::success()
                 } else {
+                    kernel::debug_verbose!("AdcVirtualized: Returning failure for command 1: {:?}", res);
                     match ErrorCode::try_from(res) {
                         Ok(error) => CommandReturn::failure(error),
                         _ => panic!("ADC Syscall: invalid error from enqueue_command"),
@@ -1318,7 +1345,10 @@ impl SyscallDriver for AdcVirtualized<'_> {
     }
 
     fn allocate_grant(&self, processid: ProcessId) -> Result<(), kernel::process::Error> {
-        self.apps.enter(processid, |_, _| {})
+        kernel::debug_verbose!("AdcVirtualized: allocate_grant() called for process {:?}", processid);
+        let res = self.apps.enter(processid, |_, _| {});
+        kernel::debug_verbose!("AdcVirtualized: allocate_grant() returned: {:?}", res);
+        res
     }
 }
 
@@ -1328,6 +1358,8 @@ impl hil::adc::Client for AdcVirtualized<'_> {
             let _ = self.apps.enter(processid, |app, upcalls| {
                 app.pending_command = false;
                 let channel = app.channel;
+                kernel::debug_verbose!("AdcVirtualized: sample_ready for process {:?}, channel {}, sample {}", 
+                                       processid, channel, sample);
                 let _ = upcalls.schedule_upcall(
                     0,
                     (AdcMode::SingleSample as usize, channel, sample as usize),

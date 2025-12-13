@@ -18,6 +18,8 @@ register_structs! {
         (0x00c => _reserved1),
         (0x010 => perip_clk_en0: ReadWrite<u32, PERIP_CLK_EN0::Register>),
         (0x014 => _reserved3),
+        (0x018 => perip_rst_en0: ReadWrite<u32, PERIP_RST_EN0::Register>),
+        (0x01C => _reserved4),
         (0x058 => sysclk_config: ReadWrite<u32, SYSCLK_CONFIG::Register>),
         (0x05C => _reserved_unimplemented_yet),
         (0x1000 => @END),
@@ -26,7 +28,11 @@ register_structs! {
 
 register_bitfields![u32,
     PERIP_CLK_EN0 [
-        TIMERGROUP0 OFFSET(13) NUMBITS(1) []
+        TIMERGROUP0 OFFSET(13) NUMBITS(1) [],
+        SARADC_CLK_EN OFFSET(28) NUMBITS(1) []
+    ],
+    PERIP_RST_EN0 [
+        SARADC_RST OFFSET(28) NUMBITS(1) []
     ],
     CPU_PER_CONF [
         CPUPERIOD_SEL OFFSET(0) NUMBITS(2) [
@@ -91,9 +97,24 @@ impl SysReg {
     }
 
     pub fn enable_timg0(&self) {
+        kernel::debug_verbose!("Enabling TIMERGROUP0");
         self.registers
             .perip_clk_en0
             .modify(PERIP_CLK_EN0::TIMERGROUP0::SET);
+    }
+
+    pub fn enable_saradc(&self) {
+        kernel::debug_verbose!("Enabling SARADC");
+        self.registers
+            .perip_clk_en0
+            .modify(PERIP_CLK_EN0::SARADC_CLK_EN::SET);
+    }
+
+    pub fn reset_saradc(&self) {
+        kernel::debug_verbose!("Resetting SARADC");
+        self.registers
+            .perip_rst_en0
+            .modify(PERIP_RST_EN0::SARADC_RST::SET);
     }
 
     pub fn disable_timg0(&self) {
